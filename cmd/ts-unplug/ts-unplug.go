@@ -11,15 +11,17 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"strings"
 
 	"tailscale.com/tsnet"
 )
 
 var (
-	flagDir        = flag.String("dir", "", "tsnet server directory")
-	flagHostname   = flag.String("hostname", "tsunplug", "hostname for the tsnet server")
-	flagDebugTSNet = flag.Bool("debug-tsnet", false, "enable tsnet.Server logging")
-	flagPort       = flag.Int("port", 80, "local port to listen on")
+	flagDir           = flag.String("dir", "", "tsnet server directory")
+	flagHostname      = flag.String("hostname", "tsunplug", "hostname for the tsnet server")
+	flagDebugTSNet    = flag.Bool("debug-tsnet", false, "enable tsnet.Server logging")
+	flagPort          = flag.Int("port", 80, "local port to listen on")
+	flagAdvertiseTags = flag.String("advertise-tags", os.Getenv("TS_ADVERTISE_TAGS"), "comma-separated list of ACL tags to advertise (e.g. tag:myservice)")
 )
 
 func main() {
@@ -46,9 +48,16 @@ func main() {
 	ctx, cancelCtx := context.WithCancel(context.Background())
 	defer cancelCtx()
 
+	tags, err := parseAdvertiseTags(*flagAdvertiseTags)
+	if err != nil {
+		slog.Error("invalid advertise tags", "error", err)
+		os.Exit(1)
+	}
+
 	ts := &tsnet.Server{
-		Hostname: *flagHostname,
-		Dir:      *flagDir,
+		Hostname:      *flagHostname,
+		Dir:           *flagDir,
+		AdvertiseTags: tags,
 	}
 
 	if *flagDebugTSNet {
@@ -94,4 +103,21 @@ func main() {
 	if err := http.Serve(listener, proxy); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// parseAdvertiseTags parses a comma-separated list of ACL tags.
+// Each tag must start with "tag:". Empty strings are ignored.
+func parseAdvertiseTags(s string) ([]string, error) {
+	var tags []string
+	for _, tag := range strings.Split(s, ",") {
+		tag = strings.TrimSpace(tag)
+		if tag == "" {
+			continue
+		}
+		if !strings.HasPrefix(tag, "tag:") {
+			return nil, fmt.Errorf("invalid advertise tag %q: must start with \"tag:\"", tag)
+		}
+		tags = append(tags, tag)
+	}
+	return tags, nil
 }

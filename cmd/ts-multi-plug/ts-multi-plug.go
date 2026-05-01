@@ -26,10 +26,11 @@ import (
 )
 
 var (
-	flagHostname   string
-	flagDir        string
-	flagLogLevel   string
-	flagDebugTSNet = flag.Bool("debug-tsnet", false, "enable tsnet.Server logging")
+	flagHostname      string
+	flagDir           string
+	flagLogLevel      string
+	flagAdvertiseTags string
+	flagDebugTSNet    = flag.Bool("debug-tsnet", false, "enable tsnet.Server logging")
 
 	// HTTP flags
 	httpEnable = flag.Bool("http", false, "Enable HTTP listener (default 80:8080)")
@@ -55,6 +56,7 @@ func init() {
 	flag.StringVar(&flagHostname, "hn", "tsmultiplug", "hostname on tailnet (short)")
 	flag.StringVar(&flagDir, "dir", ".data", "directory to store tailscale state")
 	flag.StringVar(&flagLogLevel, "log", "info", "Log level (debug | info | warn | error)")
+	flag.StringVar(&flagAdvertiseTags, "advertise-tags", os.Getenv("TS_ADVERTISE_TAGS"), "comma-separated list of ACL tags to advertise (e.g. tag:myservice)")
 }
 
 func main() {
@@ -142,9 +144,16 @@ func main() {
 		}
 	}()
 
+	tags, err := parseAdvertiseTags(flagAdvertiseTags)
+	if err != nil {
+		slog.Error("invalid advertise tags", "error", err)
+		os.Exit(1)
+	}
+
 	ts := &tsnet.Server{
-		Hostname: flagHostname,
-		Dir:      flagDir,
+		Hostname:      flagHostname,
+		Dir:           flagDir,
+		AdvertiseTags: tags,
 	}
 
 	if *flagDebugTSNet {
@@ -487,6 +496,23 @@ func (p *PortMapFlag) String() string {
 
 func (p *PortMapFlag) IsSet() bool {
 	return p.isSet
+}
+
+// parseAdvertiseTags parses a comma-separated list of ACL tags.
+// Each tag must start with "tag:". Empty strings are ignored.
+func parseAdvertiseTags(s string) ([]string, error) {
+	var tags []string
+	for _, tag := range strings.Split(s, ",") {
+		tag = strings.TrimSpace(tag)
+		if tag == "" {
+			continue
+		}
+		if !strings.HasPrefix(tag, "tag:") {
+			return nil, fmt.Errorf("invalid advertise tag %q: must start with \"tag:\"", tag)
+		}
+		tags = append(tags, tag)
+	}
+	return tags, nil
 }
 
 func (p *PortMapFlag) Set(value string) error {
